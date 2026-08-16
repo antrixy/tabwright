@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "TabWright",
+  "name": "TabWright — Sort, Group & Dedupe Selected Tabs",
   "version": "0.1.0",
   "description": "Sort, group, reverse, and dedupe multi-selected tabs from the tab strip right-click menu.",
   "minimum_chrome_version": "150",
