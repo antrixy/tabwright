@@ -6,7 +6,9 @@
   "description": "Sort, group, reverse, and dedupe multi-selected tabs from Chrome's tab strip menu.",
   "license": "MIT",
   "scripts": {
-    "test": "node test/selftest.js",
-    "package": "cd extension && zip -qr ../tabwright-$npm_package_version.zip . -x '.*' && cd .. && echo \"wrote tabwright-$npm_package_version.zip\""
+    "test": "node test/selftest.js && node test/gluetest.js",
+    "package": "cd extension && zip -qr ../tabwright-$npm_package_version.zip . -x '.*' && cd .. && echo \"wrote tabwright-$npm_package_version.zip\"",
+    "test:pure": "node test/selftest.js",
+    "test:glue": "node test/gluetest.js"
   }
 }
