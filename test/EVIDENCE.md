@@ -249,6 +249,19 @@ merely because a group exists in the selection.
 
 ### Run 7 — dedupe still proceeds
 
+**Read narrowly.** This run had the grouped copy as the *leftmost* duplicate,
+so it survived and the ungrouped copy closed. That was the arrangement, not an
+invariant. `duplicateIds` never reads `groupId`; reverse the layout and it
+closes the grouped tab, shrinking the group. Verified directly:
+
+```
+[a.com ungrouped @0, a.com grouped @1]  ->  closes the grouped tab
+[a.com grouped @0, a.com ungrouped @1]  ->  closes the ungrouped tab
+```
+
+Documentation that said dedupe "leaves grouped tabs alone" generalised from
+this single layout and has been corrected.
+
 Two tabs at identical `https://example.com/`, one inside group `936065023` and
 one ungrouped at the end of the strip, plus `iana.org` from `Test` in the
 selection. Dedupe ran without refusing. Seven tabs became six; the ungrouped
@@ -277,7 +290,7 @@ is implemented and verified.
 | Sort by domain | misorders (F-1), evicts (F-2) | refuses, notifies |
 | Reverse | same exposure; both move blocks | refuses, notifies |
 | Group by domain | moves tabs (F-5), shrinks source group (F-6) | proceeds, documented |
-| Close duplicates | no move, no group interaction | proceeds |
+| Close duplicates | no move; closes a grouped tab if it is the later duplicate | proceeds |
 
 The split is deliberate. F-1 and F-2 are the extension losing track of its own
 plan — Chrome rewrites the move underneath it, so the strip does not match what
@@ -300,6 +313,25 @@ this may be safe to allow later), pinned-tab anchor legality, cross-window
 selection, split view, and a genuine `chrome.tabs.*` rejection. The last shares
 its notification mechanism with the refusal path, which runs 5 and 8 verify.
 
+## Provenance of the released build
+
+Everything above evidences this archive:
+
+```
+background.js    32eaa1d57f29e6440fd0f9aa546932106484df9b9cdc7cff5ae5189d7a97df04
+ops.js           427b5baf4100b2a457e7ee56d83f10bbe0fa8b2b4265531892b70e60ec42ef81
+manifest.json    99cff478a0497acad3613c0c1cbbbbb11780a54b07a8c4ed69898e054654d6a5
+```
+
+`ops.js` and `manifest.json` are unchanged since runs 5–8. `background.js` was
+modified afterwards in response to review — the error boundary was widened to
+cover `tabs.query`, and the failure message stopped claiming a rollback that
+never happens. Both changes are covered by `test/gluetest.js`, which reproduces
+each defect as a failure when reverted. Neither touches the paths runs 1–8
+exercised.
+
+Chrome 151.0.7922.138 (arm64), macOS 26.5.2, main profile.
+
 ## Incident 1 — build provenance
 
 The session opened against a `background.js` of 106 lines. The committed file is
@@ -310,10 +342,17 @@ session recorded in SCOPE.md.
 Cause: the source directory had been deleted from Downloads while the extension
 stayed loaded, so Chrome kept serving its cached copy.
 
-Consequence: SCOPE.md's three "Verified by hand" entries were confirmed against
-source that no longer exists and cannot now be diffed. Runs 1 and 3 here
-re-confirm sort ordering, including across `chrome://`, on the committed build.
-The group-by-domain entry remains unverified against committed code.
+Consequence at the time: SCOPE.md's three "Verified by hand" entries had been
+confirmed against source that no longer exists and cannot now be diffed.
+
+**Resolved.** Runs 1 and 3 re-confirmed sort ordering, including across
+`chrome://`, on committed code. Run 4 re-confirmed group-by-domain. Nothing in
+the current SCOPE.md rests on the deleted build.
+
+Note also that the line counts quoted above (106 loaded, 83 committed) describe
+`background.js` as it stood mid-session. The released file is larger; it gained
+the refusal policy, the `TITLES` map, the `move()` tripwire, and the widened
+error boundary after this incident.
 
 Reloaded from the working tree; identity re-confirmed by tail-reading the
 fetched source rather than by line count.
