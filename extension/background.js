@@ -94,35 +94,47 @@ async function apply(menuItemId, tabs, windowId) {
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!tab) return;
 
-  const tabs = await selectedTabs(tab);
-  if (tabs.length < 2) return;
-
   const title = TITLES[info.menuItemId] ?? info.menuItemId;
 
-  // Refuse rather than proceed. Chrome reorders and evicts to keep groups
-  // contiguous during a move, so the resulting strip would not match the plan
-  // and the user's groups would quietly lose members. See test/EVIDENCE.md.
-  //
-  // The message is short on purpose. macOS truncates a basic notification at
-  // roughly two lines, so the remedy has to come before any explanation or the
-  // user reads the diagnosis and nothing else. The reasoning lives in README.
-  if (MOVES.has(info.menuItemId)) {
-    const grouped = groupedIds(tabs);
-    if (grouped.length) {
-      notify(
-        `"${title}" skipped — ${grouped.length} of ${tabs.length} tabs are in ` +
-          `a group. Ungroup them first, or select only ungrouped tabs.`
-      );
-      return;
-    }
-  }
-
   try {
+    // Inside the boundary on purpose. chrome.tabs.query is the first chrome.*
+    // call a command makes, and a rejection here used to escape the listener
+    // entirely — the one failure the catch below was written to prevent.
+    const tabs = await selectedTabs(tab);
+    if (tabs.length < 2) return;
+
+    // Refuse rather than proceed. Chrome reorders and evicts to keep groups
+    // contiguous during a move, so the resulting strip would not match the plan
+    // and the user's groups would quietly lose members. See test/EVIDENCE.md.
+    //
+    // The message is short on purpose. macOS truncates a basic notification at
+    // roughly two lines, so the remedy has to come before any explanation or the
+    // user reads the diagnosis and nothing else. The reasoning lives in README.
+    //
+    // "skipped" is accurate here in a way it is not in the catch: this returns
+    // before any chrome.* mutation is attempted.
+    if (MOVES.has(info.menuItemId)) {
+      const grouped = groupedIds(tabs);
+      if (grouped.length) {
+        notify(
+          `"${title}" skipped — ${grouped.length} of ${tabs.length} tabs are in ` +
+            `a group. Ungroup them first, or select only ungrouped tabs.`
+        );
+        return;
+      }
+    }
+
     await apply(info.menuItemId, tabs, tab.windowId);
   } catch (err) {
     // A rejected chrome.tabs.* call in a service worker fails silently, leaving
     // the user with a menu item that appears to do nothing. Surface it.
+    //
+    // The message does not claim nothing happened, because that is not knowable
+    // here. Chrome's tab mutations are not transactional: move() throws on a
+    // shortfall *after* Chrome has already moved some tabs, and the grouping
+    // loop can create one group before a later call rejects. Promising a
+    // rollback this code does not perform would be worse than saying nothing.
     console.error(`[tabwright] ${info.menuItemId} failed:`, err);
-    notify(`"${title}" could not be completed. Your tabs were not changed.`);
+    notify(`"${title}" failed — check your tab strip before retrying.`);
   }
 });
