@@ -15,6 +15,25 @@ tab in the selection, and pick an operation from the **TabWright** submenu:
 Right-clicking a tab *outside* the selection acts on that tab alone, matching the
 rest of Chrome's tab strip menu. Pinned tabs are always excluded.
 
+## Tabs already in a group
+
+**Sort** and **Reverse** refuse a selection containing tabs that belong to a tab
+group, and say so in a notification.
+
+This is not caution. Chrome keeps tab groups contiguous in the strip and
+enforces that during a move, which means a move that crosses a group boundary
+gets rewritten underneath the extension: the resulting order differs from the
+one it computed, and a group can lose a member without anything reporting an
+error. Both were measured on Chrome 151 — see
+[test/EVIDENCE.md](test/EVIDENCE.md).
+
+**Group by domain** and **Close duplicate URLs** are unaffected and work
+normally on grouped tabs. Grouping does move tabs to keep groups adjacent, but
+that is Chrome doing its job rather than the extension losing track of its own
+plan.
+
+To sort a group's contents, ungroup first.
+
 ## Requirements
 
 Chrome 150 or later. The `"tab"` context for `chrome.contextMenus` landed in 150;
@@ -37,7 +56,8 @@ That is worth knowing before you build on the context expecting new plumbing.
 - `tabs` — reading tab URLs, which sorting, grouping, and deduping all require.
   This surfaces to users as "Read your browsing history."
 - `tabGroups` — labelling created groups.
-- `notifications` — surfacing failures that would otherwise be silent.
+- `notifications` — surfacing refusals and failures that would otherwise be
+  silent.
 
 No host permissions, no content scripts, no network access. Nothing is read from
 page content and nothing leaves the browser.
