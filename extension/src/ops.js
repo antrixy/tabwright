@@ -63,10 +63,22 @@ export function reverseOrder(tabs) {
 
 // Ids to close when collapsing duplicate URLs. Keeps the leftmost occurrence of
 // each URL; everything to its right is redundant.
+//
+// Tabs whose URL is unknown are never closed. chrome.tabs.Tab.url is optional
+// and is an empty string on a tab that has not committed a navigation, so two
+// unknowns are not two duplicates -- they are two tabs this extension has no
+// information about. Closing is the one irreversible operation here, so the
+// invariant is that nothing is closed unless both URLs are known and exactly
+// equal.
+//
+// pendingUrl is deliberately not consulted. A pending navigation is a
+// prediction, and acting on it would mean closing a tab for what it is about
+// to become rather than for what it is.
 export function duplicateIds(tabs) {
   const seen = new Set();
   const doomed = [];
   for (const t of [...tabs].sort((a, b) => a.index - b.index)) {
+    if (!t.url) continue;
     if (seen.has(t.url)) doomed.push(t.id);
     else seen.add(t.url);
   }
