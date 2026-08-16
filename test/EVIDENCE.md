@@ -195,39 +195,110 @@ the bystander in. Consistent with F-3, now observed from the `tabs.group` side
 as well as the `tabs.move` side. No absorption has been seen in any run of this
 gate.
 
+## Runs 5–8 — the refusal policy and S5
+
+Run against the build carrying `groupedIds`, the `MOVES` refusal, the `TITLES`
+map, and the `move()` shortfall tripwire. Build confirmed by fetching
+`src/ops.js` and checking for `groupedIds` before starting.
+
+Strip carried three groups by this point: `Test` (`522643057`, green, holding
+`iana.org`), `example.com` (`936065023`, grey), and later `wikipedia.org`
+(`1873779409`, blue).
+
+### Run 5 — sort refuses
+
+Selection of three tabs, one of them grouped. Nothing moved. Notification
+rendered:
+
+> "Sort selected by domain" skipped: 1 of 3 selected tabs are in a tab group.
+> Moving them would change which group they belong to. Ungroup the…
+
+**S5 passes.** The notification path works from a service worker with a
+relative `iconUrl`, `chrome.notifications.getPermissionLevel` returns `granted`,
+and `create` returns an id with no `lastError`. The operation name is the
+user-facing title rather than `sort-by-domain`, and the counts are real.
+
+**F-7 — the message was truncated by the OS.** macOS cut it at "Ungroup the…",
+so the user saw the diagnosis and not the remedy. Notification is the only
+channel a refusal has, which makes this a real defect rather than cosmetics.
+Message rewritten to put the action first and drop the explanation, now 113
+characters:
+
+> "Reverse selected order" skipped — 2 of 3 tabs are in a group. Ungroup them
+> first, or select only ungrouped tabs.
+
+The reasoning moved to README.
+
+Worth recording about the rig: banners are Temporary on this machine and
+auto-dismiss, and Notification Center collapses multiple entries under a single
+"Google Chrome" heading. Two separate false negatives came from that during this
+run — the notification had fired both times. Expand the Chrome group before
+concluding anything did not happen.
+
+### Run 6 — group-by-domain still proceeds
+
+Two ungrouped `wikipedia.org` tabs plus one grouped `example.com` tab selected.
+Group by domain ran without refusing. New blue group `1873779409` titled
+`wikipedia.org` created with both Wikipedia tabs; `example.com` and `Test` both
+intact. The Wikipedia tab at index 5 moved to index 2 — F-5 again, on the new
+build.
+
+Note `example.com` kept both members here, unlike `Test` in run 4. That bounds
+F-6: grouping shrinks a source group only when it pulls a member out of it, not
+merely because a group exists in the selection.
+
+### Run 7 — dedupe still proceeds
+
+Two tabs at identical `https://example.com/`, one inside group `936065023` and
+one ungrouped at the end of the strip, plus `iana.org` from `Test` in the
+selection. Dedupe ran without refusing. Seven tabs became six; the ungrouped
+copy at index 6 closed and the grouped copy at index 3 survived, which is
+`duplicateIds` keeping the leftmost by index. All three groups intact.
+
+### Run 8 — reverse refuses
+
+Selection of three tabs, two grouped. Strip unchanged, notification named
+"Reverse selected order". Confirms the `TITLES` map covers both move operations
+rather than only the one tested in run 5.
+
+### What runs 6–8 establish
+
+The refusal is correctly narrow. `MOVES` catches sort and reverse; group and
+dedupe are untouched by it. A refusal leaking into either would have made the
+extension markedly less useful on a grouped strip for no measured reason.
+
 ## What this means for the gate
 
-All four operations now have data.
+All four operations have measured behaviour, and the policy that follows from it
+is implemented and verified.
 
-| Op | Behaviour on a selection touching grouped tabs |
-| --- | --- |
-| Sort by domain | misorders (F-1) and evicts (F-2) |
-| Reverse | same exposure as sort; both move blocks |
-| Group by domain | moves tabs (F-5) and shrinks the source group (F-6) |
-| Close duplicates | no move, no group interaction — clean |
+| Op | Measured on grouped tabs | Ships as |
+| --- | --- | --- |
+| Sort by domain | misorders (F-1), evicts (F-2) | refuses, notifies |
+| Reverse | same exposure; both move blocks | refuses, notifies |
+| Group by domain | moves tabs (F-5), shrinks source group (F-6) | proceeds, documented |
+| Close duplicates | no move, no group interaction | proceeds |
 
-F-1 and F-2 are a shipping blocker, not a documentation fix. Sorting a selection
-that includes grouped tabs can both reorder wrongly and dissolve the user's
-groups a tab at a time, silently.
+The split is deliberate. F-1 and F-2 are the extension losing track of its own
+plan — Chrome rewrites the move underneath it, so the strip does not match what
+`sortByDomain` computed and a group silently loses a member. F-5 and F-6 are
+Chrome doing its job: group contiguity is a platform invariant, and `tabs.group`
+repositioning to satisfy it is correct behaviour that TabWright neither causes
+nor can opt out of. The defect there was documentation, and it has been
+corrected in `docs/SCOPE.md`.
 
-F-5 and F-6 are different in kind. Moving tabs to satisfy contiguity is Chrome
-doing its job, not a defect — the defect is that SCOPE.md promises the opposite.
-F-6's shrinkage is arguably inherent to grouping a tab that already belongs
-somewhere else, and may be acceptable once documented. Neither needs a code fix
-if the docs stop claiming otherwise.
+Extending the refusal to group-by-domain would have made the extension useless
+on a grouped strip to guard against something that is not a malfunction.
 
-So the policy question is narrower than it first looked: it is about sort and
-reverse, not about all four operations. The conservative rule — refuse
-structural ops when any selected tab is grouped — would cover F-1 and F-2 and
-need not extend to group-by-domain.
+`groupedIds` in the pure layer carries the detection; `groupId` now travels in
+the tab shape, threaded from `tabs.query` results that `background.js` was
+already receiving and discarding.
 
-`ops.js` cannot currently detect the condition because `groupId` is absent from
-the tab shape it accepts. The baseline snapshot settles that it is already
-present in `tabs.query` results, so this is threading a field `background.js`
-receives and discards.
-
-Still unrun: S1b (selection entirely inside one group), and the trailing-edge
-placement case. Neither is expected to change the policy shape.
+Still unrun, accepted as gaps at v0.1.0: selection entirely inside one group
+(refused today, though contiguity is satisfiable within a group's own range, so
+this may be safe to allow later), pinned-tab anchor legality, cross-window
+selection, split view, and a genuine `chrome.tabs.*` rejection. The last shares
+its notification mechanism with the refusal path, which runs 5 and 8 verify.
 
 ## Incident 1 — build provenance
 

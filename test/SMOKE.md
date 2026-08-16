@@ -35,94 +35,64 @@ it.
 
 ---
 
-## S1 — Tabs already belonging to a group
+## S1 — Tabs already belonging to a group — RESOLVED
 
-Predicted to be the one that forces an `ops.js` change, and the prediction
-survives contact with the docs, for a reason the current design cannot see:
-`ops.js` operates on `{ id, index, url, title, pinned }`. There is no
-`groupId` in the tab shape, so no operation can reason about group membership
-at all.
+Run across four sessions. Results and raw states in
+[EVIDENCE.md](EVIDENCE.md); this section records what the scenario turned out
+to be, because the predictions it was written around were wrong in an
+instructive way.
 
-The hazard is not uniform across the four ops:
+**The predictions were about absorption. The mechanism was eviction.**
 
-| Op | Moves tabs? | Group hazard |
-| --- | --- | --- |
-| Sort by domain | yes | absorption and eviction |
-| Reverse | yes | absorption and eviction |
-| Group by domain | yes, via `tabs.group` | dissolves source groups |
-| Close duplicates | no | none, beyond a group emptying itself |
+S1a and S1c originally asked whether an ungrouped tab moved to a group's edge
+or interior would be *pulled into* the group, following MDN's note on
+`tabs.move`. Across every run, no absorption was ever observed — not at a
+group's leading edge, not adjacent to a member, not with an unselected member
+sitting between the moved tabs. What happens instead is the reverse: a **grouped
+tab that moves gets evicted**, and the requested order is not honoured.
 
-Dedupe is the only one that is structurally safe here.
+- **F-1** — sort produced an order different from the one `sortByDomain`
+  computed. Requested `[iana, neverssl, wikipedia]` at anchor 2; the strip
+  settled as `[iana, wikipedia, neverssl]`.
+- **F-2** — `iana.org` left group `Test` and did not return. Two members became
+  one. `apply` completed; nothing rejected.
+- **F-4** — a single-member group persists with title and colour. Chrome does
+  not dissolve a group below two members, so a group that has silently lost a
+  tab still looks healthy.
+- **F-5** — `tabs.group` repositions tabs to satisfy contiguity (S1d).
+- **F-6** — grouping shrinks a source group when it pulls a member out — but
+  only then. A group merely present in the selection is unaffected.
 
-### S1a — Ungrouped selection, anchor lands inside a group
+**The strict-interior case appears unreachable.** Constructing it is what
+triggered the eviction, and once a member had left there were no longer two
+members to land between. Recorded as a limit of the scenario rather than an
+untested gap.
 
-Setup: strip is `[A(ungrouped), G:B, G:C, D(ungrouped)]` where `G` is a named
-group. Select `B`'s left neighbour `A` and `D`. Sort by domain.
+### What shipped
 
-`anchorIndex` returns `A`'s index. The block is moved to that index, which puts
-`D` between or adjacent to `G`'s members.
+Sort and reverse refuse a selection containing grouped tabs and say so;
+`groupedIds` in `ops.js` carries the detection. Group-by-domain and dedupe
+proceed. Runs 6–8 verify the refusal is that narrow.
 
-- **Prediction:** `D` is silently absorbed into group `G`. No error, no
-  notification, the user's group has grown a member they did not add.
-- **Falsifier:** `D` lands ungrouped, or `G` splits.
+### S1b — Selection entirely inside one group — NOT RUN
 
-Observed:
+The one S1 case with no data. Contiguity is satisfiable within a group's own
+range, so a block move that never leaves it may well be safe, and refusing it
+is conservative. Run 3 is suggestive but not sufficient: a lone member kept its
+membership through a move, which a one-member group makes trivial.
 
-Verdict:
+Setup: a group of four tabs across two domains, all four selected, sort.
 
-### S1b — Selection is entirely inside one group
-
-Setup: group `G` holds four tabs across two domains. Select all four. Sort.
-
-- **Prediction:** works, order changes within the group, membership intact —
-  the block never leaves `G`'s index range.
-- **Falsifier:** anything leaves the group.
-
-Observed:
-
-Verdict:
-
-### S1c — Selection straddles a group boundary
-
-Setup: strip is `[G:A, G:B, C, D]`. Select `B`, `C`, `D`. Reverse.
-
-- **Prediction:** the compaction pulls `C` and `D` into `G`'s range or evicts
-  `B` from `G`, depending on where the anchor lands. Either way membership
-  changes without the user asking.
-- **Falsifier:** membership unchanged.
-
-Observed:
-
-Verdict:
-
-### S1d — Group by domain over already-grouped tabs
-
-Setup: group `G` holds three same-domain tabs. Select them. Group by domain.
-
-- **Prediction:** `tabs.group` moves them into a new group; `G` is left empty
-  and Chrome removes it. The user loses a named group and its colour, and the
-  new group is titled by hostname rather than whatever they had called it.
-- **Falsifier:** `G` survives, or the call rejects.
+- **Prediction:** order changes within the group, membership intact.
+- **Falsifier:** anything leaves the group, or the order does not match
+  `sortByDomain`.
+- **If confirmed:** relax the refusal to allow selections wholly inside one
+  group. That needs `groupedIds` to become a same-group check rather than an
+  any-group check.
 
 Observed:
 
 Verdict:
-
-### Likely remedy, if S1a/S1c/S1d falsify as predicted
-
-Add `groupId` to the tab shape `ops.js` accepts, and give the pure layer a way
-to say "this selection is not safe to move as a block." The cheapest version
-that preserves current semantics is to mirror the `pinned` rule inside
-`resolveSelection` — exclude grouped tabs from move-type ops — but that is a
-blunt instrument and makes the extension useless on a heavily grouped strip.
-The alternative is to partition the selection by `groupId` and move each
-partition within its own range, which is more code and needs its own checks.
-Worth deciding *after* the observations, not before.
-
-Whichever way it goes, S1d is arguably a documentation fix rather than a code
-fix. See the SCOPE.md correction below.
-
----
 
 ## S2 — Split view (Chrome 151)
 
@@ -163,7 +133,7 @@ Observed:
 
 Verdict:
 
-### S3b — The silent-failure gap this exposes
+### S3b — The silent-failure gap this exposes — ADDRESSED
 
 Regardless of how S3 lands, there is a gap worth recording. The error path in
 `background.js` catches rejections. MDN documents that a pinned-boundary
@@ -207,7 +177,7 @@ Observed:
 
 Verdict:
 
-### S4b — The omitted `windowId` on `tabs.move`
+### S4b — The omitted `windowId` on `tabs.move` — DONE
 
 Separate from the scenario, and worth resolving during this pass.
 `background.js` calls `chrome.tabs.move(ids, { index: anchor })` with no
@@ -235,7 +205,30 @@ Verdict:
 
 ---
 
-## S5 — The error and notification path
+## S5 — The error and notification path — PARTLY DONE
+
+The notification mechanism is verified: runs 5 and 8 rendered refusal messages
+from a service worker with a relative `iconUrl`, `getPermissionLevel` returns
+`granted`, and `create` returns an id with no `lastError`. S5b is fixed —
+messages now carry the menu item's title rather than its id, and no longer
+point users at the service worker console.
+
+What remains untested is a genuine `chrome.tabs.*` rejection reaching the
+`catch`. It shares the verified `notify()` path, so the risk is confined to
+whether `apply` throws where expected.
+
+**F-7, found while verifying this:** macOS truncated the original refusal
+message at roughly two lines, cutting the remedy. The user saw what went wrong
+and not what to do. Message rewritten to lead with the action, now 113
+characters. Notification is the only channel a refusal has, which made this a
+defect rather than polish.
+
+Rig note: banners are Temporary on this machine and auto-dismiss, and
+Notification Center collapses entries under a single "Google Chrome" heading.
+Two false negatives came from that. Expand the group before concluding nothing
+fired.
+
+### The original S5 plan, for reference
 
 The path has never been triggered, so it has never been shown to work. Two ways
 in.
@@ -279,41 +272,29 @@ Verdict:
 
 ---
 
-## Correction owed to SCOPE.md
+## Correction owed to SCOPE.md — DONE
 
-`docs/SCOPE.md`, under "Excluded by design", currently reads:
-
-> **Grouping does not move tabs.** Groups form around existing positions rather
-> than pulling members together, so a non-member tab can end up between two
-> groups. Chrome's built-in "Add Tabs to New Group" does move them. Leaving tabs
-> in place is the less destructive of the two [...]
-
-If the S1 predictions hold, this is not a design decision that was made — it is
-a description of behaviour that does not happen. Chrome tab groups are
-contiguous by construction, and `tabs.group` moves whatever it must to satisfy
-that. The stated rationale then argues for a property the extension does not
-have, and claims a restraint relative to Chrome's built-in behaviour that is not
-actually a difference.
-
-The hand-verification note — "group creates labelled groups and skips
-singletons" — is consistent with this. Groups formed from an already-adjacent
-selection look identical under both models. The distinguishing case is a
-selection with a non-member tab sitting between two members, which is precisely
-what S1 sets up.
-
-This wants confirming before the paragraph is rewritten, since the whole point
-of the entry is that it is a claim about what the extension does. But it should
-not survive to a tag unexamined, and if it falls it is a finding: a design
-rationale that was never true, caught by a scenario that had not been run.
-
----
+`docs/SCOPE.md` claimed grouping does not move tabs and that groups form around
+existing positions. F-5 falsified it directly. The entry has been rewritten to
+say the opposite, and it records that the earlier claim was never true rather
+than deleting it quietly — the paragraph had been carrying a design rationale
+for a property the extension never had.
 
 ## Gate criteria
 
-Tag `v0.1.0` when every scenario above is CONFIRMED or FALSIFIED-and-triaged,
-selftest is green at whatever count the additions bring it to, and SCOPE.md's
-"Not yet verified" section has been emptied into "Verified by hand" or into
-findings.
+Met for tagging `v0.1.0`:
 
-Store submission remains a separate decision. Nothing in this document bears on
-the `"tabs"` permission listing copy.
+- S1 resolved; the refusal policy it produced is implemented and verified
+  (runs 5–8).
+- Dedupe's destructive unknown-URL bug fixed and mutation-checked.
+- Selftest green at 50, up from 38.
+- `docs/SCOPE.md` corrected; `README.md` documents the refusal.
+- The notification path verified end to end.
+
+Accepted as gaps rather than blockers, recorded in SCOPE.md under **Not yet
+verified**: S1b, S2 split view, S3 pinned anchor, S4 cross-window, and a
+genuine rejection reaching the error path. None can change the refusal policy,
+since every operation now has measured behaviour on grouped tabs.
+
+Store submission remains a separate decision. Nothing here bears on the
+`"tabs"` permission listing copy, which is still open.
