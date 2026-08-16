@@ -280,6 +280,78 @@ The refusal is correctly narrow. `MOVES` catches sort and reverse; group and
 dedupe are untouched by it. A refusal leaking into either would have made the
 extension markedly less useful on a grouped strip for no measured reason.
 
+## Runs 9–10 (S2) — split view
+
+Run after `v0.1.0` was tagged, so this documents behaviour of the released
+build rather than gating it.
+
+Chrome 151 exposes `splitViewId` on `Tab` objects. A split is **two ordinary
+tabs** with adjacent indices sharing one `splitViewId`; ungrouped tabs read
+`-1`, mirroring `groupId`. The tab strip draws a split as a single unit, but
+the API does not — so `ops.js` could detect one the same way `groupedIds`
+detects a group.
+
+Both panes are also returned by `tabs.query({highlighted: true})`, so a focused
+split satisfies the `tabs.length < 2` guard on its own. A user with only a split
+open can invoke an operation on both panes without having deliberately selected
+anything.
+
+### Run 9 — reversing a split with nothing else selected
+
+Before: `github.com` @0, `new-tab-page` @1, both `splitViewId: 1808903376`.
+
+After reverse:
+
+```
+0  chrome://new-tab-page/   1808903376
+1  https://github.com/      1808903376
+```
+
+The panes swapped and the split survived, visually and in the data. This is the
+behaviour MDN documents for Chrome: when both split tabs are specified and stay
+adjacent, they swap within the split rather than breaking it.
+
+### Run 10 — forcing a tab between the panes
+
+A third tab (`example.com`) was added at the end and all three reversed, which
+should have placed `example.com` between the two panes.
+
+After:
+
+```
+0  https://example.com/     -1
+1  https://github.com/      1808903376
+2  chrome://new-tab-page/   1808903376
+```
+
+**F-8 — Chrome enforces split adjacency during a move, and rewrites the
+arrangement to preserve it.** `example.com` was pushed to index 0 rather than
+inserted between the panes. The split survived; both panes kept their
+`splitViewId`; nothing was destroyed or evicted.
+
+Structurally this is the same mechanism as tab groups, but the consequence is
+much milder. In the group case a member was evicted and a group silently shrank
+(F-2). Here the only cost is that the resulting strip does not match the order
+`reverseOrder` computed — the F-1 symptom without the F-2 damage.
+
+**No notification fired.** The `move()` shortfall tripwire compares how many
+tabs Chrome reported moving against how many were requested; Chrome reported
+all three. The tripwire catches count mismatches, not placement mismatches, so
+this class is invisible to it — as it was for F-1. Detecting it would mean
+re-querying after the move and comparing actual order against the plan. Worth
+considering for a later version; not added now.
+
+### Decision
+
+**Split view does not get a refusal.** The two cases differ in what is at risk.
+Refusing grouped selections prevents silent destruction of something the user
+built. Refusing split selections would prevent nothing being destroyed — it
+would block a deliberate two-tab arrangement to avoid an approximate ordering,
+and Chrome's chosen arrangement (panes kept together) is very likely what the
+user wanted anyway.
+
+Documented in `docs/SCOPE.md` instead.
+
 ## What this means for the gate
 
 All four operations have measured behaviour, and the policy that follows from it
