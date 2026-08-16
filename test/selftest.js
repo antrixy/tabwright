@@ -170,6 +170,47 @@ describe("duplicateIds");
   ];
   eq(duplicateIds(tabs), [], "same host different path is not a duplicate");
 }
+// Unknown URLs. chrome.tabs.Tab.url is optional and empty until a navigation
+// commits, so these are tabs nothing is known about -- never duplicates.
+// The factory's ?? default would fill a missing url back in, so the absent
+// case is built by hand.
+{
+  const tabs = [
+    tab({ id: 82, index: 0, url: "" }),
+    tab({ id: 83, index: 1, url: "" }),
+  ];
+  eq(duplicateIds(tabs), [], "two empty urls are not duplicates");
+}
+{
+  const tabs = [
+    { id: 84, index: 0, title: "", pinned: false },
+    { id: 85, index: 1, title: "", pinned: false },
+  ];
+  eq(duplicateIds(tabs), [], "two absent urls are not duplicates");
+}
+{
+  const tabs = [
+    tab({ id: 86, index: 0, url: "" }),
+    { id: 87, index: 1, title: "", pinned: false },
+    tab({ id: 88, index: 2, url: "" }),
+  ];
+  eq(duplicateIds(tabs), [], "empty and absent do not collide with each other");
+}
+{
+  const tabs = [
+    tab({ id: 89, index: 0, url: "" }),
+    tab({ id: 90, index: 1, url: "https://a.com/" }),
+  ];
+  eq(duplicateIds(tabs), [], "one unknown beside one known closes nothing");
+}
+{
+  const tabs = [
+    tab({ id: 91, index: 0, url: "https://a.com/" }),
+    tab({ id: 92, index: 1, url: "" }),
+    tab({ id: 93, index: 2, url: "https://a.com/" }),
+  ];
+  eq(duplicateIds(tabs), [93], "an unknown between two knowns does not shield them");
+}
 eq(duplicateIds([]), [], "empty");
 
 // ------------------------------------------------------------ groupByDomain
