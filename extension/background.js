@@ -1,5 +1,6 @@
 import {
   resolveSelection,
+  groupedIds,
   anchorIndex,
   sortByDomain,
   reverseOrder,
@@ -15,6 +16,15 @@ const MENU = [
   { id: "dedupe", title: "Close duplicate URLs in selection" },
 ];
 
+// Menu ids are internal. Anything shown to a user says what they clicked.
+const TITLES = Object.fromEntries(
+  MENU.filter((m) => m.title).map((m) => [m.id, m.title])
+);
+
+// Operations that move a block of tabs. These refuse on grouped selections;
+// see groupedIds in src/ops.js.
+const MOVES = new Set(["sort-by-domain", "reverse"]);
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
     for (const item of MENU) {
@@ -22,6 +32,15 @@ chrome.runtime.onInstalled.addListener(() => {
     }
   });
 });
+
+function notify(message) {
+  chrome.notifications?.create({
+    type: "basic",
+    iconUrl: "icons/icon48.png",
+    title: "TabWright",
+    message,
+  });
+}
 
 // Chrome 150 added the "tab" context, which is menu placement only: the click
 // carries no selection data (OnClickData is {editable, menuItemId, pageUrl}).
@@ -34,16 +53,27 @@ async function selectedTabs(clickedTab) {
   return resolveSelection(highlighted, clickedTab);
 }
 
-async function apply(menuItemId, tabs) {
+// chrome.tabs.move resolves with the tabs it actually moved. A pinned-boundary
+// violation resolves with fewer than requested rather than rejecting, so the
+// count is the only way that class of failure becomes visible.
+async function move(ids, index, windowId) {
+  const moved = await chrome.tabs.move(ids, { index, windowId });
+  const count = Array.isArray(moved) ? moved.length : 1;
+  if (count !== ids.length) {
+    throw new Error(`moved ${count} of ${ids.length} tabs`);
+  }
+}
+
+async function apply(menuItemId, tabs, windowId) {
   const anchor = anchorIndex(tabs);
 
   switch (menuItemId) {
     case "sort-by-domain":
-      await chrome.tabs.move(sortByDomain(tabs), { index: anchor });
+      await move(sortByDomain(tabs), anchor, windowId);
       break;
 
     case "reverse":
-      await chrome.tabs.move(reverseOrder(tabs), { index: anchor });
+      await move(reverseOrder(tabs), anchor, windowId);
       break;
 
     case "dedupe": {
@@ -67,17 +97,29 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const tabs = await selectedTabs(tab);
   if (tabs.length < 2) return;
 
+  const title = TITLES[info.menuItemId] ?? info.menuItemId;
+
+  // Refuse rather than proceed. Chrome reorders and evicts to keep groups
+  // contiguous during a move, so the resulting strip would not match the plan
+  // and the user's groups would quietly lose members. See test/EVIDENCE.md.
+  if (MOVES.has(info.menuItemId)) {
+    const grouped = groupedIds(tabs);
+    if (grouped.length) {
+      notify(
+        `"${title}" skipped: ${grouped.length} of ${tabs.length} selected tabs ` +
+          `are in a tab group. Moving them would change which group they belong ` +
+          `to. Ungroup them first, or select only ungrouped tabs.`
+      );
+      return;
+    }
+  }
+
   try {
-    await apply(info.menuItemId, tabs);
+    await apply(info.menuItemId, tabs, tab.windowId);
   } catch (err) {
     // A rejected chrome.tabs.* call in a service worker fails silently, leaving
     // the user with a menu item that appears to do nothing. Surface it.
     console.error(`[tabwright] ${info.menuItemId} failed:`, err);
-    chrome.notifications?.create({
-      type: "basic",
-      iconUrl: "icons/icon48.png",
-      title: "TabWright",
-      message: `Could not complete "${info.menuItemId}". See the service worker console.`,
-    });
+    notify(`"${title}" could not be completed. Your tabs were not changed.`);
   }
 });
