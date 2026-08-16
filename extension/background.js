@@ -102,13 +102,16 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // Refuse rather than proceed. Chrome reorders and evicts to keep groups
   // contiguous during a move, so the resulting strip would not match the plan
   // and the user's groups would quietly lose members. See test/EVIDENCE.md.
+  //
+  // The message is short on purpose. macOS truncates a basic notification at
+  // roughly two lines, so the remedy has to come before any explanation or the
+  // user reads the diagnosis and nothing else. The reasoning lives in README.
   if (MOVES.has(info.menuItemId)) {
     const grouped = groupedIds(tabs);
     if (grouped.length) {
       notify(
-        `"${title}" skipped: ${grouped.length} of ${tabs.length} selected tabs ` +
-          `are in a tab group. Moving them would change which group they belong ` +
-          `to. Ungroup them first, or select only ungrouped tabs.`
+        `"${title}" skipped — ${grouped.length} of ${tabs.length} tabs are in ` +
+          `a group. Ungroup them first, or select only ungrouped tabs.`
       );
       return;
     }
