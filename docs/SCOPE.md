@@ -35,6 +35,8 @@ procedure is [test/SMOKE.md](../test/SMOKE.md).
 - Group by domain and dedupe proceed on such a selection — the refusal is
   narrow by design. Both can still change group membership as a side effect;
   neither does so silently in a way the user did not ask for.
+- Split view survives sort and reverse. Chrome keeps split panes adjacent and
+  rewrites the arrangement to do so, rather than breaking the split.
 - Dedupe keeps the leftmost duplicate by index. It does not read group
   membership at all, so it closes a grouped tab whenever that tab is the later
   duplicate — which shrinks the group. Run 7 happened to have the grouped copy
@@ -54,6 +56,13 @@ cannot be trusted across a group boundary:
 - No absorption was observed in any run: an ungrouped tab placed beside or
   between group members never joined the group.
 
+**Split view is the same mechanism with a much milder consequence.** A split is
+two adjacent tabs sharing a `splitViewId`, and Chrome enforces that adjacency
+during a move exactly as it does for groups. But nothing is destroyed: in
+testing the panes stayed together, kept their `splitViewId`, and an intervening
+tab was pushed aside rather than inserted between them. The only cost is that
+the resulting order differs from the one computed.
+
 Sort and reverse therefore refuse rather than proceed. Group by domain does not:
 its repositioning is Chrome working correctly, and refusing there would make the
 extension useless on a grouped strip. Dedupe never moves anything.
@@ -72,14 +81,19 @@ policy, since all four operations now have measured behaviour on grouped tabs.
 - Selection spanning multiple windows. `selectedTabs` filters by `windowId`, so
   this should degrade to the current window; untested. Chrome's tab strip does
   not permit multi-select across windows, so it may not be constructible.
-- Split view (present in Chrome 151). `tabs.move` is documented to remove a
-  split when a tab is moved away from its partner. Untested here.
 - Rejected `chrome.tabs.*` calls. The error path shares its notification
   mechanism with the refusal path, which is verified, but a genuine rejection
   has never been triggered.
 
 ## Excluded by design
 
+- **Split-view selections are allowed.** Sort and reverse do not refuse a
+  selection containing split panes, even though Chrome may reorder around them.
+  The grouped-tab refusal exists to prevent silent destruction; there is nothing
+  to destroy here, and blocking a deliberate two-tab arrangement to avoid an
+  approximate ordering would cost more than it saves. A focused split also
+  satisfies the two-tab minimum on its own, so an operation can act on both
+  panes without a deliberate multi-select.
 - **Sort and reverse gather the selection into a contiguous block.** The moved
   tabs land consecutively from the leftmost selected index, so unselected tabs
   that sat between them end up to the right. Selecting tabs at indices 0, 1 and
