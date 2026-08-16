@@ -4,13 +4,22 @@ What is covered, what is not, and what is deliberately excluded.
 
 ## Covered by selftest
 
-`extension/src/ops.js` in full — 50 checks over `domainOf`, `groupedIds`,
+Two suites, both dependency-free. `npm test` runs both.
+
+`test/selftest.js` — `extension/src/ops.js` in full, 50 checks over `domainOf`, `groupedIds`,
 `resolveSelection`, `anchorIndex`, `sortByDomain`, `reverseOrder`,
 `duplicateIds`, `groupByDomain`. Includes hostless URLs (`about:`, `file:`),
 `chrome://` and `chrome-extension://` hostname parsing, `www.` normalisation,
 pinned exclusion, click-outside-selection, deterministic tie-breaking,
 index-vs-query-order independence, unknown and absent URLs, and group id `0`
 as a real group.
+
+`test/gluetest.js` — `extension/background.js`, 24 checks against a fake
+`chrome` global. Covers the failure paths that manual testing cannot reach
+reliably: a rejecting `tabs.query`, a `tabs.move` that resolves short, a
+grouping loop that fails after creating one group, plus the refusal firing for
+sort and reverse and *not* firing for group and dedupe. Both defects found in
+review reproduce as failures here when the fixes are reverted.
 
 ## Verified by hand
 
@@ -24,8 +33,12 @@ procedure is [test/SMOKE.md](../test/SMOKE.md).
 - `OnClickData` shape and single-fire-per-click behaviour (see README).
 - Sort and reverse refuse a selection containing grouped tabs, and say so.
 - Group by domain and dedupe proceed on such a selection — the refusal is
-  narrow by design.
-- Dedupe keeps the leftmost duplicate by index and leaves grouped tabs alone.
+  narrow by design. Both can still change group membership as a side effect;
+  neither does so silently in a way the user did not ask for.
+- Dedupe keeps the leftmost duplicate by index. It does not read group
+  membership at all, so it closes a grouped tab whenever that tab is the later
+  duplicate — which shrinks the group. Run 7 happened to have the grouped copy
+  on the left, so it survived; that was the arrangement, not a rule.
 - The notification path renders. Confirmed for both refusal messages.
 
 ## Measured, and why the refusal exists
@@ -67,6 +80,13 @@ policy, since all four operations now have measured behaviour on grouped tabs.
 
 ## Excluded by design
 
+- **Sort and reverse gather the selection into a contiguous block.** The moved
+  tabs land consecutively from the leftmost selected index, so unselected tabs
+  that sat between them end up to the right. Selecting tabs at indices 0, 1 and
+  4 and sorting leaves them at 0, 1 and 2. This is a consequence of passing one
+  anchor index to `chrome.tabs.move`, and it is very likely the more useful
+  behaviour, but it is not "reorder in place" and should not be described that
+  way.
 - **Sort and reverse refuse grouped selections rather than working around them.**
   Partitioning the selection by group and moving each partition within its own
   range would preserve more functionality, but it is more code, needs its own
