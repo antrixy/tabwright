@@ -4,46 +4,88 @@ What is covered, what is not, and what is deliberately excluded.
 
 ## Covered by selftest
 
-`extension/src/ops.js` in full — 38 checks over `domainOf`, `resolveSelection`,
-`anchorIndex`, `sortByDomain`, `reverseOrder`, `duplicateIds`, `groupByDomain`.
-Includes hostless URLs (`about:`, `file:`), `chrome://` and `chrome-extension://`
-hostname parsing, `www.` normalisation, pinned exclusion, click-outside-selection,
-deterministic tie-breaking, and index-vs-query-order independence.
+`extension/src/ops.js` in full — 50 checks over `domainOf`, `groupedIds`,
+`resolveSelection`, `anchorIndex`, `sortByDomain`, `reverseOrder`,
+`duplicateIds`, `groupByDomain`. Includes hostless URLs (`about:`, `file:`),
+`chrome://` and `chrome-extension://` hostname parsing, `www.` normalisation,
+pinned exclusion, click-outside-selection, deterministic tie-breaking,
+index-vs-query-order independence, unknown and absent URLs, and group id `0`
+as a real group.
 
 ## Verified by hand
 
-Chrome 151.0.7922.138 (arm64), macOS 26.5.2, unpacked in a dedicated test
-profile:
+Chrome 151.0.7922.138 (arm64), macOS 26.5.2, unpacked. Raw before/after states
+for everything below are in [test/EVIDENCE.md](../test/EVIDENCE.md); the
+procedure is [test/SMOKE.md](../test/SMOKE.md).
 
 - Menu appears under a collapsed **TabWright** parent for a multi-tab selection.
 - Sort by domain reorders correctly across `http` and `chrome://` tabs.
-- Group by domain creates two labelled groups and skips singleton domains.
+- Group by domain creates labelled groups and skips singleton domains.
 - `OnClickData` shape and single-fire-per-click behaviour (see README).
+- Sort and reverse refuse a selection containing grouped tabs, and say so.
+- Group by domain and dedupe proceed on such a selection — the refusal is
+  narrow by design.
+- Dedupe keeps the leftmost duplicate by index and leaves grouped tabs alone.
+- The notification path renders. Confirmed for both refusal messages.
+
+## Measured, and why the refusal exists
+
+Three runs on Chrome 151 established that operations moving a block of tabs
+cannot be trusted across a group boundary:
+
+- Sort produced an order different from the one `sortByDomain` computed.
+- A group member was evicted by a move and did not return; the group shrank
+  from two members to one, silently.
+- `tabs.group` repositions tabs to satisfy Chrome's group-contiguity rule, and
+  shrinks the source group when it pulls a member out.
+- No absorption was observed in any run: an ungrouped tab placed beside or
+  between group members never joined the group.
+
+Sort and reverse therefore refuse rather than proceed. Group by domain does not:
+its repositioning is Chrome working correctly, and refusing there would make the
+extension useless on a grouped strip. Dedupe never moves anything.
 
 ## Not yet verified
 
-Each of these needs a manual pass before a store submission:
+Accepted gaps at v0.1.0. None is expected to change the shape of the refusal
+policy, since all four operations now have measured behaviour on grouped tabs.
 
-- Tabs already belonging to a group — behaviour of `tabs.move` on grouped tabs.
-- Pinned tabs mixed into a selection. Excluded by `resolveSelection`, but the
-  resulting anchor index has not been checked against a strip that starts with
-  pinned tabs.
+- Selection entirely inside one group. Sort and reverse refuse it today, which
+  is conservative — contiguity is satisfiable within a group's own range, so
+  this may be safe to allow later.
+- Pinned tabs mixed into a selection. Excluded by `resolveSelection`, and the
+  anchor cannot land before the pinned block, but this has not been exercised
+  against a strip that starts with pinned tabs.
 - Selection spanning multiple windows. `selectedTabs` filters by `windowId`, so
-  this should degrade to the current window; untested.
-- Split view (present in Chrome 151). Unknown interaction with `tabs.move`.
-- Rejected `chrome.tabs.*` calls — the error path and notification are written
-  but have not been triggered.
+  this should degrade to the current window; untested. Chrome's tab strip does
+  not permit multi-select across windows, so it may not be constructible.
+- Split view (present in Chrome 151). `tabs.move` is documented to remove a
+  split when a tab is moved away from its partner. Untested here.
+- Rejected `chrome.tabs.*` calls. The error path shares its notification
+  mechanism with the refusal path, which is verified, but a genuine rejection
+  has never been triggered.
 
 ## Excluded by design
 
+- **Sort and reverse refuse grouped selections rather than working around them.**
+  Partitioning the selection by group and moving each partition within its own
+  range would preserve more functionality, but it is more code, needs its own
+  measured invariants, and would still surprise anyone expecting one ordering
+  across the whole selection. Refusal is legible; a partial reorder is not.
 - **No confirmation on dedupe.** Closing tabs is the one irreversible operation
   here. Chrome's own Ctrl/Cmd+Shift+T reopens them, so a modal would add friction
   to the common case to guard an uncommon one. Revisit if it bites in practice.
-- **Grouping does not move tabs.** Groups form around existing positions rather
-  than pulling members together, so a non-member tab can end up between two
-  groups. Chrome's built-in "Add Tabs to New Group" does move them. Leaving tabs
-  in place is the less destructive of the two, and sorting first is available for
-  anyone who wants contiguity.
+- **Grouping moves tabs, and that is Chrome's doing.** Tab groups are contiguous
+  by construction, so `chrome.tabs.group` repositions whatever it must to make
+  each group adjacent. TabWright asks only for the grouping; the movement is not
+  its choice and cannot be opted out of. If a grouped tab is pulled into a new
+  group, its former group shrinks and may be left with a single member, which
+  Chrome keeps rather than dissolving.
+
+  An earlier version of this document claimed the opposite — that groups form
+  around existing positions without moving tabs. That was never true. It is
+  recorded here rather than quietly deleted because the claim shaped the design
+  rationale for a release.
 - **Dedupe matches exact URLs only.** No fragment stripping, no query-parameter
   normalisation, no trailing-slash equivalence. Anything looser would close tabs
   the user considers distinct.
