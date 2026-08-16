@@ -1,9 +1,11 @@
 {
   "manifest_version": 3,
   "name": "TabWright — Sort, Group & Dedupe Selected Tabs",
+  "short_name": "TabWright",
   "version": "0.1.0",
-  "description": "Sort, group, reverse, and dedupe multi-selected tabs from the tab strip right-click menu.",
-  "minimum_chrome_version": "150",
+  "description": "Bulk actions on the tabs you already selected, from Chrome's tab strip menu. No dashboard, no sidebar, no host permissions.",
+  "homepage_url": "https://github.com/antrixy/tabwright",
+  "minimum_chrome_version": "151",
   "permissions": ["contextMenus", "tabs", "tabGroups", "notifications"],
   "background": {
     "service_worker": "background.js",
