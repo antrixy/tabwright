@@ -1,0 +1,12 @@
+{
+  "name": "tabwright",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sort, group, reverse, and dedupe multi-selected tabs from Chrome's tab strip menu.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node test/selftest.js",
+    "package": "cd extension && zip -qr ../tabwright-$npm_package_version.zip . -x '.*' && cd .. && echo \"wrote tabwright-$npm_package_version.zip\""
+  }
+}

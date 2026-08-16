@@ -1,0 +1,91 @@
+// Pure operations over tab-like objects. No chrome.* access, no side effects.
+// Everything here takes plain objects of the shape:
+//   { id, index, url, title, pinned }
+// and returns plans that the service worker executes.
+
+// Sorts after every real hostname. U+FFFF is a non-character, so no genuine
+// hostname can collide with it.
+export const NO_HOST = "\uffff";
+
+// Note: new URL() resolves more than you'd expect. chrome://version yields
+// "version" and chrome-extension://abc/ yields "abc" — these are real hostnames
+// as far as URL parsing is concerned, and they sort alphabetically alongside
+// http hosts. Only malformed input throws. about: and file: URLs parse fine but
+// have an EMPTY hostname, which would otherwise sort ahead of everything.
+export function domainOf(url) {
+  let host;
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return NO_HOST;
+  }
+  if (!host) return NO_HOST;
+  return host.replace(/^www\./, "");
+}
+
+// Which tabs an operation should act on.
+//
+// Right-clicking a tab inside the selection acts on the whole selection;
+// right-clicking outside it acts on that tab alone, matching how the rest of
+// Chrome's tab strip menu behaves. Pinned tabs occupy a separate index range
+// and moving across that boundary throws, so they are always excluded.
+export function resolveSelection(highlighted, clickedTab) {
+  if (!clickedTab) return [];
+  const inSelection = highlighted.some((t) => t.id === clickedTab.id);
+  const pool = inSelection ? highlighted : [clickedTab];
+  return pool.filter((t) => !t.pinned);
+}
+
+// Leftmost index the moved block should start at.
+export function anchorIndex(tabs) {
+  if (tabs.length === 0) return null;
+  return Math.min(...tabs.map((t) => t.index));
+}
+
+// Ordered tab ids for a domain sort. Ties broken by title so the result is
+// deterministic regardless of the order the query returned them in.
+export function sortByDomain(tabs) {
+  return [...tabs]
+    .sort(
+      (a, b) =>
+        domainOf(a.url).localeCompare(domainOf(b.url)) ||
+        (a.title || "").localeCompare(b.title || "") ||
+        a.id - b.id
+    )
+    .map((t) => t.id);
+}
+
+// Ordered tab ids for a reversal of current strip order. Sorts by index first
+// rather than trusting query order.
+export function reverseOrder(tabs) {
+  return [...tabs].sort((a, b) => b.index - a.index).map((t) => t.id);
+}
+
+// Ids to close when collapsing duplicate URLs. Keeps the leftmost occurrence of
+// each URL; everything to its right is redundant.
+export function duplicateIds(tabs) {
+  const seen = new Set();
+  const doomed = [];
+  for (const t of [...tabs].sort((a, b) => a.index - b.index)) {
+    if (seen.has(t.url)) doomed.push(t.id);
+    else seen.add(t.url);
+  }
+  return doomed;
+}
+
+// Groups to create, as [{ domain, tabIds }]. A group of one is just a labelled
+// tab, so single-member domains are skipped. Tabs with no usable hostname are
+// never grouped -- lumping about:blank in with file:// URLs under one heading
+// would be inventing a relationship that isn't there.
+export function groupByDomain(tabs) {
+  const byDomain = new Map();
+  for (const t of [...tabs].sort((a, b) => a.index - b.index)) {
+    const d = domainOf(t.url);
+    if (d === NO_HOST) continue;
+    if (!byDomain.has(d)) byDomain.set(d, []);
+    byDomain.get(d).push(t.id);
+  }
+  return [...byDomain]
+    .filter(([, ids]) => ids.length >= 2)
+    .map(([domain, tabIds]) => ({ domain, tabIds }));
+}

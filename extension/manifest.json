@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "TabWright",
+  "version": "0.1.0",
+  "description": "Sort, group, reverse, and dedupe multi-selected tabs from the tab strip right-click menu.",
+  "minimum_chrome_version": "150",
+  "permissions": ["contextMenus", "tabs", "tabGroups", "notifications"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
