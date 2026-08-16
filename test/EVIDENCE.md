@@ -138,20 +138,96 @@ collapse a group when it drops below two members. This is worse for the user
 than a clean dissolve: the group looks healthy at a glance while having silently
 lost a tab.
 
+## Run 4 (S1d) — group-by-domain over an already-grouped tab
+
+Run on the fixed build; `src/ops.js` confirmed to contain the `!t.url` guard
+before starting. Fresh strip, new group `Test` id `522643057`, green.
+
+Setup puts one `example.com` tab inside `Test` and the other outside it, with a
+group member sitting between them:
+
+```
+0  chrome://extensions/   -1
+1  example.com/           -1
+2  iana.org/              522643057
+3  example.com/about      522643057
+4  wikipedia.org/         -1
+```
+
+Selection: `example.com/` and `example.com/about` only. `iana.org` is a group
+member but was deliberately left unselected, so Chrome has to resolve
+contiguity around a tab that was not part of the request. `groupByDomain`
+buckets the two example tabs and skips nothing else, since only one domain
+appears twice.
+
+After:
+
+```
+0  chrome://extensions/   -1
+1  example.com/           936065023
+2  example.com/about      936065023
+3  iana.org/              522643057
+4  wikipedia.org/         -1
+```
+
+Groups after: `{522643057, 'Test', green}` and `{936065023, 'example.com',
+grey}`. Strip agreed — the new band, then `Test` wrapping IANA alone.
+
+**F-5 — `tabs.group` moves tabs.** `example.com/about` went from index 3 to
+index 2. Nothing in TabWright asked for a move; `apply` calls only
+`chrome.tabs.group` and `chrome.tabGroups.update` for this operation. Chrome
+repositioned the tab to make the new group contiguous.
+
+This is the behaviour MDN describes and that an external review traced to
+`TabStripModel` / `AddToNewGroup` in Chromium. It is now measured on 151 rather
+than inferred, and it is the direct falsifier for the SCOPE.md claim — see
+below.
+
+**F-6 — grouping silently shrinks an existing group.** `Test` went from two
+members to one. Same user-visible damage as F-2, reached through a different
+call. Taken with F-4, the user is left with a named group that has quietly lost
+a tab and still looks healthy.
+
+**Non-finding worth recording:** IANA was not absorbed into the new group,
+despite sitting between the two example tabs before the move. Chrome resolved
+the contiguity requirement by moving the grouped tab out rather than by pulling
+the bystander in. Consistent with F-3, now observed from the `tabs.group` side
+as well as the `tabs.move` side. No absorption has been seen in any run of this
+gate.
+
 ## What this means for the gate
 
-F-1 and F-2 together are a shipping blocker, not a documentation fix. Sorting a
-selection that includes grouped tabs can both reorder wrongly and dissolve the
-user's groups a tab at a time, silently. `ops.js` cannot currently detect the
-condition because `groupId` is absent from the tab shape it accepts — though the
-baseline snapshot settles that it is already present in `tabs.query` results, so
-this is threading a field `background.js` receives and discards.
+All four operations now have data.
 
-Reverse has the same exposure as sort; both move blocks. Dedupe does not move
-and is unaffected.
+| Op | Behaviour on a selection touching grouped tabs |
+| --- | --- |
+| Sort by domain | misorders (F-1) and evicts (F-2) |
+| Reverse | same exposure as sort; both move blocks |
+| Group by domain | moves tabs (F-5) and shrinks the source group (F-6) |
+| Close duplicates | no move, no group interaction — clean |
 
-Still unrun: S1b (selection entirely inside one group), S1d (group-by-domain
-over already-grouped tabs), and the trailing-edge placement case.
+F-1 and F-2 are a shipping blocker, not a documentation fix. Sorting a selection
+that includes grouped tabs can both reorder wrongly and dissolve the user's
+groups a tab at a time, silently.
+
+F-5 and F-6 are different in kind. Moving tabs to satisfy contiguity is Chrome
+doing its job, not a defect — the defect is that SCOPE.md promises the opposite.
+F-6's shrinkage is arguably inherent to grouping a tab that already belongs
+somewhere else, and may be acceptable once documented. Neither needs a code fix
+if the docs stop claiming otherwise.
+
+So the policy question is narrower than it first looked: it is about sort and
+reverse, not about all four operations. The conservative rule — refuse
+structural ops when any selected tab is grouped — would cover F-1 and F-2 and
+need not extend to group-by-domain.
+
+`ops.js` cannot currently detect the condition because `groupId` is absent from
+the tab shape it accepts. The baseline snapshot settles that it is already
+present in `tabs.query` results, so this is threading a field `background.js`
+receives and discards.
+
+Still unrun: S1b (selection entirely inside one group), and the trailing-edge
+placement case. Neither is expected to change the policy shape.
 
 ## Incident 1 — build provenance
 
