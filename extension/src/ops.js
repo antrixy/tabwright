@@ -23,6 +23,28 @@ export function domainOf(url) {
   return host.replace(/^www\./, "");
 }
 
+// Chrome's sentinel for "not in any group". Mirrors
+// chrome.tabGroups.TAB_GROUP_ID_NONE, which this layer cannot reference because
+// it does not touch chrome.*. A tab shape with no groupId at all is treated as
+// ungrouped rather than as an error, so callers that predate the field still
+// behave.
+export const NO_GROUP = -1;
+
+// Ids of selected tabs that already belong to a tab group.
+//
+// Measured on Chrome 151: moving a block that touches a group both reorders
+// wrongly and evicts members from it, silently. See test/EVIDENCE.md, F-1 and
+// F-2. Chrome enforces group contiguity during the move, which the plan built
+// here cannot anticipate, so operations that move blocks refuse when this
+// returns anything.
+//
+// Deliberately not folded into resolveSelection. Dedupe closes without moving
+// and group-by-domain hands the whole problem to chrome.tabs.group, so both
+// must still see grouped tabs. Only sort and reverse consult this.
+export function groupedIds(tabs) {
+  return tabs.filter((t) => (t.groupId ?? NO_GROUP) !== NO_GROUP).map((t) => t.id);
+}
+
 // Which tabs an operation should act on.
 //
 // Right-clicking a tab inside the selection acts on the whole selection;
