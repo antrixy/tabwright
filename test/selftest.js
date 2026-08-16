@@ -6,7 +6,9 @@
 import {
   domainOf,
   NO_HOST,
+  NO_GROUP,
   resolveSelection,
+  groupedIds,
   anchorIndex,
   sortByDomain,
   reverseOrder,
@@ -37,6 +39,7 @@ const tab = (props) => ({
   url: props.url ?? "https://example.com/",
   title: props.title ?? "",
   pinned: props.pinned ?? false,
+  groupId: props.groupId ?? NO_GROUP,
 });
 
 // ---------------------------------------------------------------- domainOf
@@ -143,8 +146,46 @@ describe("reverseOrder");
 eq(reverseOrder([]), [], "empty");
 eq(reverseOrder([tab({ id: 53 })]), [53], "single tab");
 
-// ------------------------------------------------------------ duplicateIds
+// -------------------------------------------------------------- groupedIds
 
+describe("groupedIds");
+checks++;
+if (NO_GROUP !== -1) failures.push("groupedIds :: NO_GROUP must match Chrome's sentinel");
+eq(groupedIds([]), [], "empty");
+{
+  const tabs = [
+    tab({ id: 40, groupId: NO_GROUP }),
+    tab({ id: 41, groupId: NO_GROUP }),
+  ];
+  eq(groupedIds(tabs), [], "all ungrouped");
+}
+{
+  const tabs = [
+    tab({ id: 42, groupId: NO_GROUP }),
+    tab({ id: 43, groupId: 7 }),
+    tab({ id: 44, groupId: 7 }),
+  ];
+  eq(groupedIds(tabs), [43, 44], "reports every grouped tab");
+}
+{
+  const tabs = [tab({ id: 45, groupId: 7 }), tab({ id: 46, groupId: 9 })];
+  eq(groupedIds(tabs), [45, 46], "different groups both count");
+}
+{
+  // Tabs predating the groupId field are ungrouped, not errors.
+  const tabs = [
+    { id: 47, index: 0, url: "https://a.com/", title: "", pinned: false },
+    { id: 48, index: 1, url: "https://b.com/", title: "", pinned: false },
+  ];
+  eq(groupedIds(tabs), [], "absent groupId is treated as ungrouped");
+}
+{
+  // Group id 0 is a legal Chrome group id and must not be read as falsy.
+  const tabs = [tab({ id: 49, groupId: 0 })];
+  eq(groupedIds(tabs), [49], "group id 0 is a real group");
+}
+
+// ------------------------------------------------------------ duplicateIds
 describe("duplicateIds");
 {
   const tabs = [
